@@ -1,0 +1,305 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Twikoo self-hosted comment
+    # system for static websites,
+    # packaged unmodified from
+    # the upstream imaegoo/twikoo
+    # Docker Hub image, pinned to
+    # the 2.0.20 tag for amd64
+    # and arm64 (verified from
+    # the Docker Hub API), not
+    # latest. Twikoo is MIT
+    # licensed (see
+    # upstream-LICENSE.txt) and
+    # the Twikoo name is a
+    # trademark of its owner (see
+    # the .lang, disclosed in all
+    # 26 languages). One
+    # container, one published
+    # port, no external database:
+    # comments and configuration
+    # are in the embedded LokiJS
+    # file database (db.json) in
+    # the app data folder below.
+    # The optional external
+    # MongoDB mode (MONGODB_URI)
+    # is not configured.
+    image: imaegoo/twikoo:2.0.20
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Comment API only (port 8080
+    # inside the container) at
+    # <NAS>:18526; there is no
+    # standalone web page, the
+    # comment widget and admin
+    # panel are embedded in your
+    # website with the Twikoo
+    # frontend bundle (envId is
+    # this server URL, versions
+    # kept in sync). No fixed
+    # default credentials are
+    # shipped and upstream sets
+    # no administrator password
+    # by itself: while no admin
+    # password exists, anyone
+    # could claim it through the
+    # SET_PASSWORD event, so the
+    # wrapper below first starts
+    # the server bound to
+    # loopback only (not
+    # reachable through the
+    # published port), generates
+    # a random administrator
+    # password into
+    # data/initial-credentials.txt
+    # in the app data folder
+    # (mode 600) if none is set,
+    # sets it through the
+    # upstream SET_PASSWORD event
+    # and verifies LOGIN, stops
+    # the loopback server, and
+    # only then serves on the
+    # published port. It fails
+    # closed (does not serve) if
+    # the password cannot be set
+    # or verified. Use that
+    # password in the admin
+    # panel, then change it there
+    # and keep the file safe; a
+    # changed password is never
+    # overwritten. Traffic is
+    # plain unencrypted HTTP;
+    # trusted LAN only as
+    # packaged, and for a public
+    # website put it behind an
+    # HTTPS reverse proxy, never
+    # expose plain HTTP to the
+    # internet.
+    ports:
+      - "18526:8080"
+    # App data folder mounted at
+    # /app/data, the upstream
+    # TWIKOO_DATA volume: the
+    # LokiJS database files
+    # (db.json and its collection
+    # files), configuration
+    # including the hashed
+    # administrator password and
+    # any SMTP or API secrets you
+    # configure, comments and the
+    # generated initial
+    # credentials live there.
+    # Privacy: commenter names,
+    # email addresses, IP
+    # addresses, user agents and
+    # comments are stored there;
+    # anyone who can read this
+    # folder can read them and
+    # the credentials, so keep it
+    # private and back it up.
+    # Deleting the app data
+    # folder deletes all
+    # comments, configuration and
+    # credentials (disclosed in
+    # all 26 languages). An empty
+    # folder is safe: first start
+    # creates the database and
+    # the administrator password
+    # (verified live).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/app/data
+    # TWIKOO_DATA is the upstream
+    # data directory and
+    # TWIKOO_PORT the container
+    # port; TWIKOO_THROTTLE is
+    # the upstream per-IP request
+    # limit default. No
+    # credentials, MONGODB_URI or
+    # third-party API keys are
+    # set here; those are
+    # configured later in the
+    # admin panel if wanted.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+      - TWIKOO_DATA=/app/data
+      - TWIKOO_PORT=8080
+      - TWIKOO_THROTTLE=250
+    # user: "0:0" is DELIBERATE
+    # for the start only: the
+    # upstream image has no USER,
+    # so the wrapper must start
+    # as root to chown the TOS
+    # data folder to the node
+    # user and generate and set
+    # the first-start
+    # administrator password via
+    # the loopback-only server;
+    # it then drops privileges
+    # with su and Twikoo itself
+    # runs as the unprivileged
+    # node user (1000:1000). No
+    # privileged mode, host
+    # networking or device access
+    # is needed (8080 is above
+    # the privileged port range).
+    # This root-start reason is
+    # disclosed in the .lang in
+    # all 26 languages and in the
+    # submission Remarks.
+    user: "0:0"
+    # Third-party connection
+    # disclosure: by default the
+    # server sends nothing out
+    # and there is no analytics
+    # or telemetry; image upload
+    # refuses to run until an
+    # image host is configured.
+    # The comment widget in
+    # visitors' browsers loads
+    # avatar images from
+    # weavatar.com (the upstream
+    # Gravatar CDN default) and,
+    # for QQ mail addresses, from
+    # thirdqq.qlogo.cn, and the
+    # frontend bundle itself is
+    # normally loaded from
+    # cdn.jsdelivr.net unless you
+    # self-host it. Email (SMTP),
+    # anti-spam and moderation
+    # (Akismet, Tencent Cloud TMS,
+    # Turnstile, Geetest, LLM or
+    # Jev APIs), image hosting
+    # (7bu.top, s.ee, LskyPro,
+    # PicList, EasyImage,
+    # Chevereto, S3), NSFW checks
+    # and admin notifications
+    # (ServerChan, PushPlus,
+    # DingTalk, WeCom, Bark,
+    # Telegram, Feishu, Discord,
+    # webhook and other pushoo
+    # channels) only connect if
+    # an administrator configures
+    # them in the admin panel.
+    # This is disclosed in the
+    # .lang in all 26 languages.
+    # Entrypoint wrapper: on
+    # every start it runs the
+    # server on loopback only,
+    # checks GET_PASSWORD_STATUS,
+    # and if no administrator
+    # password is set generates a
+    # random one into
+    # /app/data/initial-
+    # credentials.txt (mode 600),
+    # sets it with SET_PASSWORD
+    # and verifies LOGIN, failing
+    # closed without serving if
+    # that cannot be done; then
+    # it stops the loopback
+    # server, chowns the data
+    # folder to node, drops to
+    # node and execs the upstream
+    # tkserver command.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /app/data
+        cred=/app/data/initial-credentials.txt
+        unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
+        TWIKOO_HOST=127.0.0.1 TWIKOO_PORT=8080 /app/node_modules/.bin/tkserver &
+        pid=$!
+        ok=0
+        i=0
+        while [ "$i" -lt 30 ]; do
+          if wget -q -O /dev/null http://127.0.0.1:8080/ping; then
+            ok=1
+            break
+          fi
+          i=$((i + 1))
+          sleep 1
+        done
+        if [ "$ok" != 1 ]; then
+          kill "$pid" 2>/dev/null || true
+          echo "loopback server did not start; refusing to serve" >&2
+          exit 1
+        fi
+        status=$(wget -q -O - --post-data='{"event":"GET_PASSWORD_STATUS"}' --header='Content-Type: application/json' http://127.0.0.1:8080/ || true)
+        case "$status" in
+          *'"status":true'*)
+            ;;
+          *'"status":false'*)
+            if [ ! -s "$cred" ]; then
+              pw=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+              if [ -z "$pw" ]; then
+                kill "$pid" 2>/dev/null || true
+                echo "password generation failed; refusing to serve" >&2
+                exit 1
+              fi
+              printf 'ADMIN_PASSWORD=%s\n' "$pw" > "$cred"
+              chmod 600 "$cred"
+            fi
+            pw=$(sed -n 's/^ADMIN_PASSWORD=//p' "$cred")
+            if [ -z "$pw" ]; then
+              kill "$pid" 2>/dev/null || true
+              echo "initial credentials file is incomplete; refusing to serve" >&2
+              exit 1
+            fi
+            resp=$(wget -q -O - --post-data="{\"event\":\"SET_PASSWORD\",\"password\":\"$pw\"}" --header='Content-Type: application/json' http://127.0.0.1:8080/ || true)
+            case "$resp" in
+              *'"code":0'*) ;;
+              *)
+                kill "$pid" 2>/dev/null || true
+                echo "setting the administrator password failed; refusing to serve" >&2
+                exit 1
+                ;;
+            esac
+            resp=$(wget -q -O - --post-data="{\"event\":\"LOGIN\",\"password\":\"$pw\"}" --header='Content-Type: application/json' http://127.0.0.1:8080/ || true)
+            case "$resp" in
+              *'"code":0'*) ;;
+              *)
+                kill "$pid" 2>/dev/null || true
+                echo "verifying the administrator password failed; refusing to serve" >&2
+                exit 1
+                ;;
+            esac
+            ;;
+          *)
+            kill "$pid" 2>/dev/null || true
+            echo "could not read password status; refusing to serve" >&2
+            exit 1
+            ;;
+        esac
+        kill -TERM "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        chown -R 1000:1000 /app/data || true
+        if [ -e "$cred" ]; then
+          chmod 600 "$cred"
+        fi
+        exec su -m -s /bin/sh node -c 'exec /app/node_modules/.bin/tkserver'
+    # Healthcheck: HTTP probe of
+    # the upstream /ping
+    # endpoint with wget
+    # (present in the image).
+    # Proxy variables are unset
+    # first so the probe always
+    # goes directly to loopback.
+    # Verified live: exit 0
+    # against the running
+    # server, exit 1 against a
+    # wrong port.
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null http://127.0.0.1:8080/ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18526
+    protocol: http
