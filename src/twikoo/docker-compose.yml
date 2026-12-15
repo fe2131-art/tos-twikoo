@@ -127,29 +127,19 @@ services:
       - TWIKOO_DATA=/app/data
       - TWIKOO_PORT=8080
       - TWIKOO_THROTTLE=250
-    # user: "0:0" is DELIBERATE
-    # for the start only: the
-    # upstream image has no USER,
-    # so the wrapper must start
-    # as root to chown the TOS
-    # data folder to the node
-    # user and generate and set
-    # the first-start
-    # administrator password via
-    # the loopback-only server;
-    # it then drops privileges
-    # with su and Twikoo itself
-    # runs as the unprivileged
-    # node user (1000:1000). No
-    # privileged mode, host
-    # networking or device access
-    # is needed (8080 is above
-    # the privileged port range).
-    # This root-start reason is
-    # disclosed in the .lang in
-    # all 26 languages and in the
-    # submission Remarks.
-    user: "0:0"
+    # user: "1000:1000" (node, the base
+    # image's node user, uid 1000):
+    # the wrapper now runs as node
+    # directly, generates and sets the
+    # first-start administrator
+    # password via the loopback-only
+    # server as node, and Twikoo
+    # itself runs as node. No
+    # privileged mode, host networking
+    # or device access is needed (8080
+    # is above the privileged port
+    # range).
+    user: "1000:1000"
     # Third-party connection
     # disclosure: by default the
     # server sends nothing out
@@ -199,10 +189,8 @@ services:
     # closed without serving if
     # that cannot be done; then
     # it stops the loopback
-    # server, chowns the data
-    # folder to node, drops to
-    # node and execs the upstream
-    # tkserver command.
+    # server and execs the upstream
+    # tkserver command as node.
     entrypoint:
       - /bin/sh
       - -c
@@ -212,10 +200,10 @@ services:
         cred=/app/data/initial-credentials.txt
         unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
         TWIKOO_HOST=127.0.0.1 TWIKOO_PORT=8080 /app/node_modules/.bin/tkserver &
-        pid=$!
+        pid=$$!
         ok=0
         i=0
-        while [ "$i" -lt 30 ]; do
+        while [ "$$i" -lt 30 ]; do
           if wget -q -O /dev/null http://127.0.0.1:8080/ping; then
             ok=1
             break
@@ -223,64 +211,63 @@ services:
           i=$((i + 1))
           sleep 1
         done
-        if [ "$ok" != 1 ]; then
-          kill "$pid" 2>/dev/null || true
+        if [ "$$ok" != 1 ]; then
+          kill "$$pid" 2>/dev/null || true
           echo "loopback server did not start; refusing to serve" >&2
           exit 1
         fi
         status=$(wget -q -O - --post-data='{"event":"GET_PASSWORD_STATUS"}' --header='Content-Type: application/json' http://127.0.0.1:8080/ || true)
-        case "$status" in
+        case "$$status" in
           *'"status":true'*)
             ;;
           *'"status":false'*)
-            if [ ! -s "$cred" ]; then
+            if [ ! -s "$$cred" ]; then
               pw=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
-              if [ -z "$pw" ]; then
-                kill "$pid" 2>/dev/null || true
+              if [ -z "$$pw" ]; then
+                kill "$$pid" 2>/dev/null || true
                 echo "password generation failed; refusing to serve" >&2
                 exit 1
               fi
-              printf 'ADMIN_PASSWORD=%s\n' "$pw" > "$cred"
-              chmod 600 "$cred"
+              printf 'ADMIN_PASSWORD=%s\n' "$$pw" > "$$cred"
+              chmod 600 "$$cred"
             fi
-            pw=$(sed -n 's/^ADMIN_PASSWORD=//p' "$cred")
-            if [ -z "$pw" ]; then
-              kill "$pid" 2>/dev/null || true
+            pw=$(sed -n 's/^ADMIN_PASSWORD=//p' "$$cred")
+            if [ -z "$$pw" ]; then
+              kill "$$pid" 2>/dev/null || true
               echo "initial credentials file is incomplete; refusing to serve" >&2
               exit 1
             fi
-            resp=$(wget -q -O - --post-data="{\"event\":\"SET_PASSWORD\",\"password\":\"$pw\"}" --header='Content-Type: application/json' http://127.0.0.1:8080/ || true)
-            case "$resp" in
+            resp=$(wget -q -O - --post-data="{\"event\":\"SET_PASSWORD\",\"password\":\"$$pw\"}" --header='Content-Type: application/json' http://127.0.0.1:8080/ || true)
+            case "$$resp" in
               *'"code":0'*) ;;
               *)
-                kill "$pid" 2>/dev/null || true
+                kill "$$pid" 2>/dev/null || true
                 echo "setting the administrator password failed; refusing to serve" >&2
                 exit 1
                 ;;
             esac
-            resp=$(wget -q -O - --post-data="{\"event\":\"LOGIN\",\"password\":\"$pw\"}" --header='Content-Type: application/json' http://127.0.0.1:8080/ || true)
-            case "$resp" in
+            resp=$(wget -q -O - --post-data="{\"event\":\"LOGIN\",\"password\":\"$$pw\"}" --header='Content-Type: application/json' http://127.0.0.1:8080/ || true)
+            case "$$resp" in
               *'"code":0'*) ;;
               *)
-                kill "$pid" 2>/dev/null || true
+                kill "$$pid" 2>/dev/null || true
                 echo "verifying the administrator password failed; refusing to serve" >&2
                 exit 1
                 ;;
             esac
             ;;
           *)
-            kill "$pid" 2>/dev/null || true
+            kill "$$pid" 2>/dev/null || true
             echo "could not read password status; refusing to serve" >&2
             exit 1
             ;;
         esac
-        kill -TERM "$pid" 2>/dev/null || true
-        wait "$pid" 2>/dev/null || true
-        chown -R 1000:1000 /app/data || true
-        if [ -e "$cred" ]; then
-          chmod 600 "$cred"
+        kill -TERM "$$pid" 2>/dev/null || true
+        wait "$$pid" 2>/dev/null || true
+        if [ -e "$$cred" ]; then
+          chmod 600 "$$cred"
         fi
-        exec su -m -s /bin/sh node -c 'exec /app/node_modules/.bin/tkserver'
+        exec /app/node_modules/.bin/tkserver
     # Healthcheck: HTTP probe of
     # the upstream /ping
     # endpoint with wget
